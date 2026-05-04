@@ -1,0 +1,74 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "A verified member of the Network School",
+      "type": "object",
+      "properties": {
+        "discordId": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "discordAvatar": { "type": "string" },
+        "roles": { "type": "array", "items": { "type": "string" } },
+        "lastLogin": { "type": "string", "format": "date-time" },
+        "memberStatus": { "type": "boolean" }
+      },
+      "required": ["discordId", "name"]
+    },
+    "Pass": {
+      "title": "Pass",
+      "description": "A digital pass issued to a member",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "passType": { "type": "string" },
+        "issuedAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["active", "expired", "revoked"] }
+      },
+      "required": ["userId", "passType", "status"]
+    },
+    "Partner": {
+      "title": "Partner",
+      "description": "A partner offering discounts",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "logo": { "type": "string" },
+        "description": { "type": "string" },
+        "discountCode": { "type": "string" },
+        "website": { "type": "string" }
+      },
+      "required": ["name", "description"]
+    },
+    "Claim": {
+      "title": "Claim",
+      "description": "A claim of a discount by a user",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "partnerId": { "type": "string" },
+        "claimedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "partnerId", "claimedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profiles"
+    },
+    "/passes/{passId}": {
+      "schema": "Pass",
+      "description": "Digital passes"
+    },
+    "/partners/{partnerId}": {
+      "schema": "Partner",
+      "description": "Partner information"
+    },
+    "/claims/{claimId}": {
+      "schema": "Claim",
+      "description": "User discount claims"
+    }
+  }
+}

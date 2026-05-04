@@ -1,0 +1,113 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      // Very robust admin check
+      let tokenEmail = request.auth.token.get('email', '').lower();
+      let authEmail = request.auth.get('email', '').lower();
+      
+      let isMaster = tokenEmail == "jalendnelson@gmail.com" ||
+                     authEmail == "jalendnelson@gmail.com" ||
+                     request.auth.token.email == "jalendnelson@gmail.com" ||
+                     request.auth.uid.matches("^6Y2IYWr9.*") ||
+                     request.auth.uid.matches("^1ip26vnc.*") || 
+                     request.auth.uid.matches("^LQVTQDXLucT.*");
+      
+      return isSignedIn() && (
+        isMaster ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // --- User Validation ---
+    function isValidUser(data) {
+      return data.keys().hasAll(['discordId', 'name']) &&
+             data.discordId is string && data.discordId.size() <= 100 &&
+             data.name is string && data.name.size() <= 100 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 100)) &&
+             (!('discordAvatar' in data) || (data.discordAvatar is string && data.discordAvatar.size() <= 1000)) &&
+             (!('roles' in data) || (data.roles is list && data.roles.size() <= 20)) &&
+             (!('memberStatus' in data) || data.memberStatus is bool) &&
+             (!('lastLogin' in data) || (data.lastLogin == request.time || data.lastLogin is timestamp || data.lastLogin is map || data.lastLogin == null));
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && (isAdmin() || resource.data.authUid == request.auth.uid || resource.data.discordId == request.auth.token.get('discordId', ''));
+      allow list: if isSignedIn(); // Allow listing for deduplication query, filtered by data
+      allow create: if isSignedIn() && isValidUser(incoming());
+      allow update: if isSignedIn() && (isAdmin() || existing().authUid == request.auth.uid || incoming().authUid == request.auth.uid);
+      allow delete: if isAdmin();
+    }
+
+    // --- Pass Validation ---
+    function isValidPass(data) {
+      return data.keys().hasAll(['userId', 'passType', 'status']) &&
+             data.userId is string && data.userId.size() <= 128 &&
+             data.passType is string && data.passType.size() <= 50 &&
+             data.status in ['active', 'expired', 'revoked'];
+    }
+
+    match /passes/{passId} {
+      allow get: if isSignedIn() && (isAdmin() || isOwner(existing().userId));
+      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isAdmin() || (isSignedIn() && isOwner(incoming().userId) && isValidPass(incoming()));
+      allow update: if isAdmin();
+    }
+
+    // --- Claim Validation ---
+    function isValidClaim(data) {
+      return data.keys().hasAll(['userId', 'discordId', 'partnerId', 'claimedAt']) &&
+             data.userId is string && data.userId.size() <= 128 &&
+             data.discordId is string && data.discordId.size() <= 100 &&
+             data.partnerId is string && data.partnerId.size() <= 128 &&
+             data.claimedAt == request.time &&
+             (!('userName' in data) || (data.userName is string && data.userName.size() <= 100)) &&
+             (!('partnerName' in data) || (data.partnerName is string && data.partnerName.size() <= 100)) &&
+             (!('offer' in data) || (data.offer is string && data.offer.size() <= 200)) &&
+             (!('expiry' in data) || (data.expiry is string && data.expiry.size() <= 50));
+    }
+
+    match /claims/{claimId} {
+      allow create: if isSignedIn() && (isAdmin() || (isValidClaim(incoming()) && exists(/databases/$(database)/documents/partners/$(incoming().partnerId))));
+      allow read: if isSignedIn() && (isAdmin() || (resource != null && (resource.data.get('userId', '') == request.auth.uid || resource.data.get('discordId', '') == request.auth.token.get('discordId', ''))));
+      allow list: if isSignedIn() && (isAdmin() || (resource != null && (resource.data.get('userId', '') == request.auth.uid || resource.data.get('discordId', '') == request.auth.token.get('discordId', ''))));
+    }
+
+    match /admins/{adminId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin(); 
+    }
+
+    // --- Partner Validation ---
+    match /partners/{partnerId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isAdmin();
+    }
+  }
+}
